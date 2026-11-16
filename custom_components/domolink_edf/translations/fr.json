@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connexion EDF Particuliers (OAuth2 PKCE)",
+        "description": "1. Ouvrez le lien suivant dans votre navigateur et connectez-vous à votre Espace Client EDF :\n{auth_url}\n\n2. Après connexion, copiez l'URL de redirection (`edfetmoiauth:/oauthcallback?code=...`) ou le paramètre `code` ci-dessous.",
+        "data": {
+          "callback_url": "URL de redirection ou code OAuth2",
+          "import_history": "Importer automatiquement les 12 derniers mois dans le Tableau de bord Énergie"
+        }
+      },
+      "contract": {
+        "title": "Sélection du logement / contrat",
+        "description": "Plusieurs accords commerciaux EDF ont été détectés sur votre espace client. Choisissez celui à intégrer :",
+        "data": {
+          "compte_contrat": "Accord Commercial EDF"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Ré-authentification EDF requise",
+        "description": "Votre session EDF a expiré. Ouvrez le lien suivant et collez l'URL de redirection (`edfetmoiauth:/oauthcallback?code=...`) :\n{auth_url}",
+        "data": {
+          "callback_url": "URL de redirection ou code OAuth2"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Code OAuth2 invalide, expiré ou état incohérent.",
+      "cannot_connect": "Impossible de joindre les serveurs EDF (SSO / PSC / Edelia).",
+      "unknown": "Erreur inattendue lors de l'authentification."
+    },
+    "abort": {
+      "already_configured": "Cet accord commercial EDF est déjà configuré.",
+      "no_contracts": "Aucun contrat actif détecté sur cet espace client EDF.",
+      "cannot_connect": "Échec de récupération des contrats après authentification.",
+      "reauth_successful": "Ré-authentification EDF réussie."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options DomoLink EDF & ZLinky_TIC Temps Réel",
+        "description": "Configurez les intervalles de synchronisation EDF et l'association automatique ou manuelle de votre clé Zigbee ZLinky_TIC (Z2M, ZHA, deCONZ/Dresden, TIC).",
+        "data": {
+          "scan_interval": "Intervalle de mise à jour consommation & relevés (minutes)",
+          "billing_interval": "Intervalle de mise à jour facturation & mensualités (heures)",
+          "zlinky_enabled": "Activer l'intégration temps réel ZLinky_TIC / Téléinfo",
+          "zlinky_device_prefix": "Préfixe / Nom de l'appareil ZLinky_TIC (ex: zlinky_tic)",
+          "zlinky_power_sensor": "Capteur Puissance apparente (SINSTS / PAPP — VA/W)",
+          "zlinky_current_sensor": "Capteur Intensité efficace (IRMS1 / IINST — A)",
+          "zlinky_voltage_sensor": "Capteur Tension efficace (URMS1 — V)",
+          "zlinky_index_total_sensor": "Capteur Index Total (EAST / BASE — kWh/Wh)",
+          "zlinky_index_hc_sensor": "Capteur Index Heures Creuses (EASF01 / HCHC — kWh/Wh)",
+          "zlinky_index_hp_sensor": "Capteur Index Heures Pleines (EASF02 / HCHP — kWh/Wh)",
+          "zlinky_ptec_sensor": "Capteur Période tarifaire en cours (PTEC / LTARF)",
+          "zlinky_max_power_sensor": "Capteur Puissance max du jour (SMAXSN / PMAX — VA)",
+          "zlinky_pref_sensor": "Capteur Puissance souscrite (PREF / ISOUSC — kVA/A)",
+          "zlinky_daily_energy_sensor": "Capteur Énergie quotidienne (Optionnel — kWh/Wh)",
+          "zlinky_demain_sensor": "Capteur Couleur Tempo Demain (DEMAIN — Optionnel)"
+        }
+      }
+    }
+  }
+}

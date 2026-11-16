@@ -1,0 +1,20 @@
+{
+  "domain": "domolink_edf",
+  "name": "DomoLink EDF Électricité & Gaz",
+  "codeowners": [
+    "@SocrateMobile",
+    "@jflavigne"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "recorder"
+  ],
+  "documentation": "https://github.com/SocrateMobile/DomoLink-EDF",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/SocrateMobile/DomoLink-EDF/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}
