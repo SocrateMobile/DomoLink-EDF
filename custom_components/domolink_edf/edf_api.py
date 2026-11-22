@@ -1,6 +1,7 @@
 """Async API Client for EDF Particuliers (OAuth2 PKCE + Edelia JSON + PSC XML + AROM)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections.abc import Awaitable, Callable
 import hashlib
@@ -328,6 +329,7 @@ class EdfApiClient:
         self.id_token = id_token
         self.token_expires_at = float(token_expires_at or 0.0)
         self._on_token_refresh = on_tokens_refreshed
+        self._refresh_lock = asyncio.Lock()
 
     def build_authorize_url(self, state: str, code_challenge: str) -> str:
         """Build the EDF OAuth2 PKCE authorization URL."""
@@ -395,41 +397,50 @@ class EdfApiClient:
         return self._apply_token_payload(payload)
 
     async def async_refresh_tokens(self) -> dict[str, Any]:
-        """Silently refresh OAuth2 tokens using refresh_token."""
+        """Silently refresh OAuth2 tokens using refresh_token (serialized with lock)."""
         if not self.refresh_token:
             raise EdfAuthError("No EDF refresh_token available")
 
-        headers = {
-            "Authorization": EDF_CLIENT_BASIC_AUTH,
-            "User-Agent": EDF_USER_AGENT,
-            "Accept-Language": "fr-FR",
-            "Content-Type": "application/x-www-form-urlencoded",
-        }
-        data = {
-            "grant_type": "refresh_token",
-            "refresh_token": self.refresh_token,
-            "scope": EDF_SCOPES,
-        }
-        try:
-            async with self._session.post(
-                EDF_OAUTH_TOKEN_URL,
-                headers=headers,
-                data=data,
-                timeout=aiohttp.ClientTimeout(total=25),
-            ) as resp:
-                text = await resp.text()
-                if resp.status in (400, 401, 403):
-                    raise EdfAuthError(f"EDF token refresh failed ({resp.status}): {text[:300]}")
-                if resp.status >= 400:
-                    raise EdfApiError(f"EDF token refresh error {resp.status}: {text[:300]}")
-                payload = json.loads(text)
-        except aiohttp.ClientError as err:
-            raise EdfApiError(f"Network error during EDF token refresh: {err}") from err
+        async with self._refresh_lock:
+            if self.access_token and time.time() < self.token_expires_at - 30:
+                return {
+                    "access_token": self.access_token,
+                    "refresh_token": self.refresh_token,
+                    "id_token": self.id_token,
+                    "expires_at": self.token_expires_at,
+                }
 
-        tokens = self._apply_token_payload(payload)
-        if self._on_token_refresh is not None:
-            await self._on_token_refresh(tokens)
-        return tokens
+            headers = {
+                "Authorization": EDF_CLIENT_BASIC_AUTH,
+                "User-Agent": EDF_USER_AGENT,
+                "Accept-Language": "fr-FR",
+                "Content-Type": "application/x-www-form-urlencoded",
+            }
+            data = {
+                "grant_type": "refresh_token",
+                "refresh_token": self.refresh_token,
+                "scope": EDF_SCOPES,
+            }
+            try:
+                async with self._session.post(
+                    EDF_OAUTH_TOKEN_URL,
+                    headers=headers,
+                    data=data,
+                    timeout=aiohttp.ClientTimeout(total=25),
+                ) as resp:
+                    text = await resp.text()
+                    if resp.status in (400, 401, 403):
+                        raise EdfAuthError(f"EDF token refresh failed ({resp.status}): {text[:300]}")
+                    if resp.status >= 400:
+                        raise EdfApiError(f"EDF token refresh error {resp.status}: {text[:300]}")
+                    payload = json.loads(text)
+            except aiohttp.ClientError as err:
+                raise EdfApiError(f"Network error during EDF token refresh: {err}") from err
+
+            tokens = self._apply_token_payload(payload)
+            if self._on_token_refresh is not None:
+                await self._on_token_refresh(tokens)
+            return tokens
 
     async def async_ensure_valid_token(self) -> None:
         """Refresh access_token proactively if expired or near expiry."""

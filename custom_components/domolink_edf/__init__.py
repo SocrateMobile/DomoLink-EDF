@@ -207,6 +207,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
             vol.Optional("entry_id"): str,
         }
     )
+    @websocket_api.require_admin
     @websocket_api.async_response
     async def ws_refresh_now(
         hass: HomeAssistant,
@@ -226,6 +227,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
             vol.Optional("months", default=12): vol.All(int, vol.Range(min=1, max=36)),
         }
     )
+    @websocket_api.require_admin
     @websocket_api.async_response
     async def ws_import_history(
         hass: HomeAssistant,
@@ -248,6 +250,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
             **{vol.Optional(k, default=""): str for k in ZLINKY_SENSOR_KEYS},
         }
     )
+    @websocket_api.require_admin
     @websocket_api.async_response
     async def ws_save_zlinky_config(
         hass: HomeAssistant,

@@ -263,7 +263,7 @@ def _iter_sensor_states(hass: Any) -> list[dict[str, Any]]:
             state_val = getattr(item, "state", None)
             attrs = getattr(item, "attributes", None) or {}
 
-        if not eid or not eid.startswith("sensor.") or eid.startswith("sensor.engie_"):
+        if not eid or not eid.startswith("sensor.") or eid.startswith(("sensor.engie_", "sensor.edf_", "sensor.domolink_edf_")):
             continue
 
         results.append(
