@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "domolink_edf"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 PLATFORMS: list[str] = ["sensor", "binary_sensor"]
 
 # Frontend Panel & Lovelace Card
