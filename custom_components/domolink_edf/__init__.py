@@ -15,6 +15,7 @@ from .const import (
     CONF_ACCESS_TOKEN,
     CONF_ID_TOKEN,
     CONF_REFRESH_TOKEN,
+    CONF_SHOW_SIDEBAR_PANEL,
     CONF_TOKEN_EXPIRES_AT,
     CONF_ZLINKY_DEVICE_PREFIX,
     CONF_ZLINKY_ENABLED,
@@ -115,11 +116,21 @@ def _build_account_snapshot(
     }
 
 
-async def _async_register_frontend(hass: HomeAssistant) -> None:
-    """Register static frontend assets, sidebar panel, and custom Lovelace card."""
-    if hass.data.get(f"{DOMAIN}_frontend_registered"):
-        return
+def _is_sidebar_enabled(hass: HomeAssistant, entry: ConfigEntry | None = None) -> bool:
+    """Return True if at least one config entry has the sidebar panel enabled."""
+    config_entries_mgr = getattr(hass, "config_entries", None)
+    entries = config_entries_mgr.async_entries(DOMAIN) if config_entries_mgr else []
+    if entries:
+        return any(bool(e.options.get(CONF_SHOW_SIDEBAR_PANEL, True)) for e in entries)
+    if entry is not None:
+        return bool(entry.options.get(CONF_SHOW_SIDEBAR_PANEL, True))
+    return True
 
+
+async def async_sync_sidebar_panel(
+    hass: HomeAssistant, entry: ConfigEntry | None = None
+) -> None:
+    """Idempotently register or remove the DomoLink EDF sidebar panel."""
     frontend_dir = os.path.join(os.path.dirname(__file__), "frontend")
     if not os.path.isdir(frontend_dir):
         return
@@ -131,37 +142,51 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
         return
 
     try:
-        if hasattr(hass.http, "async_register_static_paths"):
-            await hass.http.async_register_static_paths(
-                [StaticPathConfig(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)]
-            )
-        elif hasattr(hass.http, "register_static_path"):
-            hass.http.register_static_path(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)
+        if not hass.data.get(f"{DOMAIN}_frontend_registered"):
+            if hasattr(hass.http, "async_register_static_paths"):
+                await hass.http.async_register_static_paths(
+                    [StaticPathConfig(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)]
+                )
+            elif hasattr(hass.http, "register_static_path"):
+                hass.http.register_static_path(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)
 
-        frontend.async_register_built_in_panel(
-            hass,
-            component_name="custom",
-            sidebar_title=PANEL_TITLE,
-            sidebar_icon=PANEL_ICON,
-            frontend_url_path=PANEL_URL_PATH,
-            config={
-                "_panel_custom": {
-                    "name": PANEL_NAME,
-                    "module_url": f"{FRONTEND_URL_PATH}/{PANEL_FILE_NAME}?v={VERSION}",
-                }
-            },
-            require_admin=False,
-            update=True,
-        )
+            if hasattr(frontend, "add_extra_js_url"):
+                frontend.add_extra_js_url(
+                    hass, f"{FRONTEND_URL_PATH}/{CARD_FILE_NAME}?v={VERSION}"
+                )
+            hass.data[f"{DOMAIN}_frontend_registered"] = True
 
-        if hasattr(frontend, "add_extra_js_url"):
-            frontend.add_extra_js_url(
-                hass, f"{FRONTEND_URL_PATH}/{CARD_FILE_NAME}?v={VERSION}"
-            )
-
-        hass.data[f"{DOMAIN}_frontend_registered"] = True
+        if _is_sidebar_enabled(hass, entry):
+            if not hass.data.get(f"{DOMAIN}_panel_registered"):
+                frontend.async_register_built_in_panel(
+                    hass,
+                    component_name="custom",
+                    sidebar_title=PANEL_TITLE,
+                    sidebar_icon=PANEL_ICON,
+                    frontend_url_path=PANEL_URL_PATH,
+                    config={
+                        "_panel_custom": {
+                            "name": PANEL_NAME,
+                            "module_url": f"{FRONTEND_URL_PATH}/{PANEL_FILE_NAME}?v={VERSION}",
+                        }
+                    },
+                    require_admin=False,
+                    update=True,
+                )
+                hass.data[f"{DOMAIN}_panel_registered"] = True
+        else:
+            if hass.data.get(f"{DOMAIN}_panel_registered"):
+                frontend.async_remove_panel(hass, PANEL_URL_PATH)
+                hass.data.pop(f"{DOMAIN}_panel_registered", None)
     except Exception as err:
         _LOGGER.debug("DomoLink EDF frontend registration notice: %s", err)
+
+
+async def _async_register_frontend(
+    hass: HomeAssistant, entry: ConfigEntry | None = None
+) -> None:
+    """Register static frontend assets, sidebar panel, and custom Lovelace card."""
+    await async_sync_sidebar_panel(hass, entry)
 
 
 def _register_websocket_commands(hass: HomeAssistant) -> None:
@@ -288,6 +313,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
 
 async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Apply updated options in-place on the coordinator without dropping state."""
+    await async_sync_sidebar_panel(hass, entry)
     coord = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if isinstance(coord, EdfDataUpdateCoordinator):
         coord.entry = entry
@@ -325,7 +351,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
-    await _async_register_frontend(hass)
+    await async_sync_sidebar_panel(hass, entry)
     _register_websocket_commands(hass)
 
     if not hass.services.has_service(DOMAIN, SERVICE_IMPORT_HISTORY):
@@ -364,6 +390,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 from homeassistant.components import frontend
 
                 frontend.async_remove_panel(hass, PANEL_URL_PATH)
+                hass.data.pop(f"{DOMAIN}_panel_registered", None)
                 hass.data.pop(f"{DOMAIN}_frontend_registered", None)
             except Exception:
                 pass

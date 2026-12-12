@@ -22,6 +22,7 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONF_REF_BP,
     CONF_SCAN_INTERVAL,
+    CONF_SHOW_SIDEBAR_PANEL,
     CONF_TOKEN_EXPIRES_AT,
     CONF_USERNAME,
     CONF_ZLINKY_DEVICE_PREFIX,
@@ -299,6 +300,7 @@ class EdfOptionsFlowHandler(config_entries.OptionsFlow):
         """Manage polling and ZLinky_TIC options."""
         if user_input is not None:
             cleaned: dict[str, Any] = {
+                CONF_SHOW_SIDEBAR_PANEL: bool(user_input.get(CONF_SHOW_SIDEBAR_PANEL, True)),
                 CONF_SCAN_INTERVAL: int(user_input.get(CONF_SCAN_INTERVAL, 120)),
                 CONF_BILLING_INTERVAL: int(user_input.get(CONF_BILLING_INTERVAL, 6)),
                 CONF_ZLINKY_ENABLED: bool(user_input.get(CONF_ZLINKY_ENABLED, True)),
@@ -315,6 +317,10 @@ class EdfOptionsFlowHandler(config_entries.OptionsFlow):
         sensors_map = resolved.get("sensors") or {}
 
         schema_dict: dict[Any, Any] = {
+            vol.Optional(
+                CONF_SHOW_SIDEBAR_PANEL,
+                default=bool(opts.get(CONF_SHOW_SIDEBAR_PANEL, True)),
+            ): bool,
             vol.Optional(
                 CONF_SCAN_INTERVAL, default=int(opts.get(CONF_SCAN_INTERVAL, 120))
             ): vol.All(int, vol.Range(min=5, max=1440)),

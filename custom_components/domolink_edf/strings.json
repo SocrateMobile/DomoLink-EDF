@@ -42,6 +42,7 @@
         "title": "Options DomoLink EDF & ZLinky_TIC Temps Réel",
         "description": "Configurez les intervalles de synchronisation EDF et l'association automatique ou manuelle de votre clé Zigbee ZLinky_TIC (Z2M, ZHA, deCONZ/Dresden, TIC).",
         "data": {
+          "show_sidebar_panel": "Afficher le panneau dans la barre latérale",
           "scan_interval": "Intervalle de mise à jour consommation & relevés (minutes)",
           "billing_interval": "Intervalle de mise à jour facturation & mensualités (heures)",
           "zlinky_enabled": "Activer l'intégration temps réel ZLinky_TIC / Téléinfo",
