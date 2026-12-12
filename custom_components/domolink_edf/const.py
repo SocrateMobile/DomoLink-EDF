@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "domolink_edf"
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "switch"]
 
 # Frontend Panel & Lovelace Card
@@ -86,6 +86,7 @@ PATH_INDIVIDU_TRADE_AGREEMENTS = "/edfetmoi-digit-exp/rest/v1/espaces-client/ind
 PATH_EDELIA_PROFILE = "/v1/sites/-/profiles/simple"
 PATH_EDELIA_SUBSCRIPTIONS_STATUS = "/v1/sites/-/subscriptions-status"
 PATH_EDELIA_DAILY_STICKERS = "/v1/sites/-/daily-stickers"
+PATH_EDELIA_CONSUMPTIONS_V2 = "/v2/sites/-/consumptions"
 PATH_EDELIA_LAST_LOAD_CURVE = "/v2/sites/-/last-load-curve"
 PATH_EDELIA_TARIFF_BREAKDOWNS = "/v1/sites/-/elec-tariff-heading-group-breakdowns"
 PATH_EDELIA_USAGE_BREAKDOWNS = "/v1/sites/-/usage-breakdowns"

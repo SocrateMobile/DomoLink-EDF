@@ -33,6 +33,7 @@ from .const import (
     PATH_AROM_EFFACEMENT,
     PATH_AROM_SAISONS,
     PATH_AROM_TARIFS_OFFRES,
+    PATH_EDELIA_CONSUMPTIONS_V2,
     PATH_EDELIA_DAILY_STICKERS,
     PATH_EDELIA_DAILY_WEATHERS,
     PATH_EDELIA_GAS_INDEXES,
@@ -594,6 +595,25 @@ class EdfApiClient:
         if isinstance(res, dict):
             return res.get("items") or res.get("dailyStickers") or []
         return []
+
+    async def async_get_daily_consumptions_v2(
+        self, bp: str, acc_co: str, begin_date: str, end_date: str, fluid: str = "ELEC"
+    ) -> dict[str, Any]:
+        """Fetch detailed daily consumptions & costs (incl. subscription/Tempo) from Edelia v2."""
+        url = f"{EDF_EDELIA_BASE_URL}{PATH_EDELIA_CONSUMPTIONS_V2}"
+        res = await self._get_json(
+            url,
+            headers=self._edelia_headers(bp, acc_co),
+            params={
+                "fluid": fluid,
+                "step": "DAY",
+                "beginDate": begin_date,
+                "endDate": end_date,
+            },
+        )
+        if isinstance(res, list):
+            return {"items": res}
+        return res if isinstance(res, dict) else {}
 
     async def async_post_last_load_curve(
         self, bp: str, acc_co: str, begin_date: str, end_date: str

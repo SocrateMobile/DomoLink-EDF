@@ -294,3 +294,50 @@ def test_diagnostics_redaction() -> None:
     assert redacted["access_token"] == "**REDACTED**"
     assert redacted["pdl"] == "**REDACTED**"
     assert redacted["ville"] == "PARIS"
+
+
+def test_build_daily_tempo_costs_and_sensor_attrs() -> None:
+    elec_daily = [
+        {"date": "2026-12-10", "label": "10/12", "kwh": 15.0, "euro": 3.10},
+        {"date": "2026-12-11", "label": "11/12", "kwh": 18.0, "euro": 3.90},
+    ]
+    consumptions_v2 = {
+        "items": [
+            {
+                "date": "2026-12-11",
+                "kwh": 18.2,
+                "totalCost": 4.52,
+                "energyCost": 3.94,
+                "subscriptionCost": 0.58,
+                "tempoColor": "ROUGE",
+                "tariffBreakdowns": [{"code": "ROUGE_HP", "kwh": 12.0, "cost": 3.10}],
+            }
+        ]
+    }
+    tempo = {
+        "items": [
+            {"dateApplication": "2026-12-10", "couleur": "BLEU"},
+            {"dateApplication": "2026-12-11", "couleur": "ROUGE"},
+        ]
+    }
+    costs = coordinator.build_daily_tempo_costs(elec_daily, consumptions_v2, tempo)
+    assert len(costs) == 2
+    assert costs[0]["date"] == "2026-12-10"
+    assert costs[0]["tempo_color"] == "BLEU"
+    assert costs[0]["total_cost_eur"] == pytest.approx(3.10)
+
+    assert costs[1]["date"] == "2026-12-11"
+    assert costs[1]["tempo_color"] == "ROUGE"
+    assert costs[1]["total_cost_eur"] == pytest.approx(4.52)
+    assert costs[1]["subscription_cost_eur"] == pytest.approx(0.58)
+    assert costs[1]["energy_cost_eur"] == pytest.approx(3.94)
+    assert len(costs[1]["tariffs"]) == 1
+
+    by_key = {d.key: d for d in sensor.SENSOR_DESCRIPTIONS}
+    data = {"summary": {"has_elec": True}, "elec_daily": elec_daily, "elec_daily_costs": costs}
+    assert by_key["elec_daily_cost"].value_fn(data) == pytest.approx(4.52)
+    attrs = by_key["elec_daily_cost"].attrs_fn(data)
+    assert attrs["tempo_color"] == "ROUGE"
+    assert attrs["subscription_cost_eur"] == pytest.approx(0.58)
+    assert attrs["energy_cost_eur"] == pytest.approx(3.94)
+    assert len(attrs["daily_history"]) == 2

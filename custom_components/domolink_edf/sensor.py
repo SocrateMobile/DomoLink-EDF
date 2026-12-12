@@ -137,6 +137,42 @@ def _extract_tempo_day(data: dict[str, Any], offset_days: int = 0) -> str | None
     return None
 
 
+def _extract_latest_daily_cost_record(data: dict[str, Any]) -> dict[str, Any]:
+    """Return the latest daily cost record from elec_daily_costs (or elec_daily fallback)."""
+    costs = data.get("elec_daily_costs") or []
+    for rec in reversed(costs):
+        if isinstance(rec, dict) and rec.get("total_cost_eur") is not None:
+            return rec
+    for rec in reversed(data.get("elec_daily") or []):
+        if isinstance(rec, dict) and (rec.get("euro") is not None or rec.get("cost") is not None):
+            return {
+                "date": rec.get("date"),
+                "total_cost_eur": safe_float(rec.get("euro") if rec.get("euro") is not None else rec.get("cost")),
+                "kwh": safe_float(rec.get("kwh")),
+            }
+    return {}
+
+
+def _extract_daily_cost_attrs(data: dict[str, Any]) -> dict[str, Any]:
+    """Expose Tempo color, subscription cost, tariff breakdown, and 30d history for ApexCharts."""
+    latest = _extract_latest_daily_cost_record(data)
+    attrs: dict[str, Any] = {}
+    if latest.get("date"):
+        attrs["date"] = latest["date"]
+    if latest.get("tempo_color"):
+        attrs["tempo_color"] = latest["tempo_color"]
+    if latest.get("energy_cost_eur") is not None:
+        attrs["energy_cost_eur"] = latest["energy_cost_eur"]
+    if latest.get("subscription_cost_eur") is not None:
+        attrs["subscription_cost_eur"] = latest["subscription_cost_eur"]
+    if latest.get("tariffs"):
+        attrs["tariffs"] = latest["tariffs"]
+    history = data.get("elec_daily_costs") or []
+    if history:
+        attrs["daily_history"] = history
+    return attrs
+
+
 def _extract_ecowatt_today(data: dict[str, Any]) -> int | None:
     """Extract Ecowatt grid status (1=vert, 2=orange, 3=rouge)."""
     eco = data.get("ecowatt") or {}
@@ -205,7 +241,8 @@ SENSOR_DESCRIPTIONS: tuple[EdfSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:currency-eur",
         condition_fn=_has_elec,
-        value_fn=lambda d: _latest_record(d.get("elec_daily") or [], "euro"),
+        value_fn=lambda d: _extract_latest_daily_cost_record(d).get("total_cost_eur"),
+        attrs_fn=_extract_daily_cost_attrs,
     ),
     EdfSensorDescription(
         key="elec_monthly_conso",

@@ -74,6 +74,161 @@ def _enrich_daily_stickers(records: list[dict[str, Any]]) -> list[dict[str, Any]
     return enriched
 
 
+def _normalize_tempo_color(raw: Any) -> str | None:
+    """Normalize Tempo color strings to BLEU / BLANC / ROUGE."""
+    if not raw:
+        return None
+    val = str(raw).strip().upper()
+    if "BLEU" in val or "BLUE" in val:
+        return "BLEU"
+    if "BLANC" in val or "WHITE" in val:
+        return "BLANC"
+    if "ROUGE" in val or "RED" in val:
+        return "ROUGE"
+    return None
+
+
+def _extract_tempo_calendar_map(tempo_data: dict[str, Any]) -> dict[str, str]:
+    """Build a {YYYY-MM-DD: BLEU|BLANC|ROUGE} map from AROM effacement calendar."""
+    out: dict[str, str] = {}
+    items = (
+        tempo_data.get("items")
+        or tempo_data.get("jours")
+        or tempo_data.get("calendrier")
+        or []
+    )
+    if not isinstance(items, list):
+        return out
+    for rec in items:
+        if not isinstance(rec, dict):
+            continue
+        raw_dt = str(rec.get("dateApplication") or rec.get("date") or rec.get("jour") or "")[:10]
+        color = _normalize_tempo_color(
+            rec.get("couleur") or rec.get("statut") or rec.get("code") or rec.get("typeJour")
+        )
+        if len(raw_dt) == 10 and color:
+            out[raw_dt] = color
+    return out
+
+
+def build_daily_tempo_costs(
+    elec_daily: list[dict[str, Any]],
+    consumptions_v2: dict[str, Any],
+    tempo_data: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Combine Edelia v2 consumptions, daily-stickers, and Tempo calendar into daily cost records."""
+    tempo_map = _extract_tempo_calendar_map(tempo_data or {})
+    by_date: dict[str, dict[str, Any]] = {}
+
+    # 1. Seed from daily-stickers (always present)
+    for rec in elec_daily or []:
+        if not isinstance(rec, dict):
+            continue
+        day = str(rec.get("date") or "")[:10]
+        if len(day) != 10:
+            continue
+        entry: dict[str, Any] = {
+            "date": day,
+            "label": rec.get("label") or _format_short_day_label(day),
+            "kwh": safe_float(rec.get("kwh")),
+            "total_cost_eur": safe_float(rec.get("euro") if rec.get("euro") is not None else rec.get("cost")),
+            "energy_cost_eur": safe_float(rec.get("energyCost") or rec.get("energy_cost")),
+            "subscription_cost_eur": safe_float(rec.get("subscriptionCost") or rec.get("abonnement")),
+            "tempo_color": _normalize_tempo_color(
+                rec.get("tempoColor") or rec.get("color") or rec.get("couleur")
+            )
+            or tempo_map.get(day),
+        }
+        if rec.get("tariffs") or rec.get("breakdowns"):
+            entry["tariffs"] = rec.get("tariffs") or rec.get("breakdowns")
+        by_date[day] = entry
+
+    # 2. Enrich / override with Edelia /v2/sites/-/consumptions (includes subscription & tariff breakdown)
+    v2_items = (
+        (consumptions_v2 or {}).get("items")
+        or (consumptions_v2 or {}).get("consumptions")
+        or (consumptions_v2 or {}).get("days")
+        or []
+    )
+    if isinstance(v2_items, list):
+        for rec in v2_items:
+            if not isinstance(rec, dict):
+                continue
+            day = str(
+                rec.get("date") or rec.get("beginDate") or rec.get("dateDebut") or rec.get("day") or ""
+            )[:10]
+            if len(day) != 10:
+                continue
+            existing = by_date.get(day, {"date": day, "label": _format_short_day_label(day)})
+
+            kwh = safe_float(
+                rec.get("kwh")
+                if rec.get("kwh") is not None
+                else rec.get("consumption") or rec.get("value")
+            )
+            total_cost = safe_float(
+                rec.get("totalCost")
+                if rec.get("totalCost") is not None
+                else rec.get("cost")
+                if rec.get("cost") is not None
+                else rec.get("euro")
+                if rec.get("euro") is not None
+                else rec.get("amount")
+            )
+            sub_cost = safe_float(
+                rec.get("subscriptionCost")
+                if rec.get("subscriptionCost") is not None
+                else rec.get("subscription")
+                if rec.get("subscription") is not None
+                else rec.get("abonnement")
+                if rec.get("abonnement") is not None
+                else rec.get("fixedCost")
+            )
+            energy_cost = safe_float(
+                rec.get("energyCost")
+                if rec.get("energyCost") is not None
+                else rec.get("variableCost")
+            )
+            if total_cost is None and energy_cost is not None and sub_cost is not None:
+                total_cost = round(energy_cost + sub_cost, 4)
+            elif energy_cost is None and total_cost is not None and sub_cost is not None:
+                energy_cost = round(max(0.0, total_cost - sub_cost), 4)
+
+            color = (
+                _normalize_tempo_color(
+                    rec.get("tempoColor")
+                    or rec.get("tariffColor")
+                    or rec.get("color")
+                    or rec.get("couleur")
+                    or rec.get("dayType")
+                )
+                or existing.get("tempo_color")
+                or tempo_map.get(day)
+            )
+            tariffs = (
+                rec.get("tariffBreakdowns")
+                or rec.get("breakdowns")
+                or rec.get("tariffs")
+                or rec.get("headings")
+                or existing.get("tariffs")
+            )
+
+            merged = {
+                "date": day,
+                "label": existing.get("label") or _format_short_day_label(day),
+                "kwh": kwh if kwh is not None else existing.get("kwh"),
+                "total_cost_eur": total_cost if total_cost is not None else existing.get("total_cost_eur"),
+                "energy_cost_eur": energy_cost if energy_cost is not None else existing.get("energy_cost_eur"),
+                "subscription_cost_eur": sub_cost if sub_cost is not None else existing.get("subscription_cost_eur"),
+                "tempo_color": color,
+            }
+            if tariffs:
+                merged["tariffs"] = tariffs
+            by_date[day] = merged
+
+    return [by_date[d] for d in sorted(by_date)]
+
+
 def _enrich_hourly_load_curve(raw_curve: dict[str, Any]) -> list[dict[str, Any]]:
     """Normalize Edelia /v2/sites/-/last-load-curve payload into hourly records."""
     records = raw_curve.get("values") or raw_curve.get("points") or raw_curve.get("items") or []
@@ -99,6 +254,161 @@ def _enrich_hourly_load_curve(raw_curve: dict[str, Any]) -> list[dict[str, Any]]
             item["euro"] = euro
         enriched.append(item)
     return enriched
+
+
+def _normalize_tempo_color(raw: Any) -> str | None:
+    """Normalize Tempo color strings to BLEU / BLANC / ROUGE."""
+    if not raw:
+        return None
+    val = str(raw).strip().upper()
+    if "BLEU" in val or "BLUE" in val:
+        return "BLEU"
+    if "BLANC" in val or "WHITE" in val:
+        return "BLANC"
+    if "ROUGE" in val or "RED" in val:
+        return "ROUGE"
+    return None
+
+
+def _extract_tempo_calendar_map(tempo_data: dict[str, Any]) -> dict[str, str]:
+    """Build a {YYYY-MM-DD: BLEU|BLANC|ROUGE} map from AROM effacement calendar."""
+    out: dict[str, str] = {}
+    items = (
+        tempo_data.get("items")
+        or tempo_data.get("jours")
+        or tempo_data.get("calendrier")
+        or []
+    )
+    if not isinstance(items, list):
+        return out
+    for rec in items:
+        if not isinstance(rec, dict):
+            continue
+        raw_dt = str(rec.get("dateApplication") or rec.get("date") or rec.get("jour") or "")[:10]
+        color = _normalize_tempo_color(
+            rec.get("couleur") or rec.get("statut") or rec.get("code") or rec.get("typeJour")
+        )
+        if len(raw_dt) == 10 and color:
+            out[raw_dt] = color
+    return out
+
+
+def build_daily_tempo_costs(
+    elec_daily: list[dict[str, Any]],
+    consumptions_v2: dict[str, Any],
+    tempo_data: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Combine Edelia v2 consumptions, daily-stickers, and Tempo calendar into daily cost records."""
+    tempo_map = _extract_tempo_calendar_map(tempo_data or {})
+    by_date: dict[str, dict[str, Any]] = {}
+
+    # 1. Seed from daily-stickers (always present)
+    for rec in elec_daily or []:
+        if not isinstance(rec, dict):
+            continue
+        day = str(rec.get("date") or "")[:10]
+        if len(day) != 10:
+            continue
+        entry: dict[str, Any] = {
+            "date": day,
+            "label": rec.get("label") or _format_short_day_label(day),
+            "kwh": safe_float(rec.get("kwh")),
+            "total_cost_eur": safe_float(rec.get("euro") if rec.get("euro") is not None else rec.get("cost")),
+            "energy_cost_eur": safe_float(rec.get("energyCost") or rec.get("energy_cost")),
+            "subscription_cost_eur": safe_float(rec.get("subscriptionCost") or rec.get("abonnement")),
+            "tempo_color": _normalize_tempo_color(
+                rec.get("tempoColor") or rec.get("color") or rec.get("couleur")
+            )
+            or tempo_map.get(day),
+        }
+        if rec.get("tariffs") or rec.get("breakdowns"):
+            entry["tariffs"] = rec.get("tariffs") or rec.get("breakdowns")
+        by_date[day] = entry
+
+    # 2. Enrich / override with Edelia /v2/sites/-/consumptions (includes subscription & tariff breakdown)
+    v2_items = (
+        (consumptions_v2 or {}).get("items")
+        or (consumptions_v2 or {}).get("consumptions")
+        or (consumptions_v2 or {}).get("days")
+        or []
+    )
+    if isinstance(v2_items, list):
+        for rec in v2_items:
+            if not isinstance(rec, dict):
+                continue
+            day = str(
+                rec.get("date") or rec.get("beginDate") or rec.get("dateDebut") or rec.get("day") or ""
+            )[:10]
+            if len(day) != 10:
+                continue
+            existing = by_date.get(day, {"date": day, "label": _format_short_day_label(day)})
+
+            kwh = safe_float(
+                rec.get("kwh")
+                if rec.get("kwh") is not None
+                else rec.get("consumption") or rec.get("value")
+            )
+            total_cost = safe_float(
+                rec.get("totalCost")
+                if rec.get("totalCost") is not None
+                else rec.get("cost")
+                if rec.get("cost") is not None
+                else rec.get("euro")
+                if rec.get("euro") is not None
+                else rec.get("amount")
+            )
+            sub_cost = safe_float(
+                rec.get("subscriptionCost")
+                if rec.get("subscriptionCost") is not None
+                else rec.get("subscription")
+                if rec.get("subscription") is not None
+                else rec.get("abonnement")
+                if rec.get("abonnement") is not None
+                else rec.get("fixedCost")
+            )
+            energy_cost = safe_float(
+                rec.get("energyCost")
+                if rec.get("energyCost") is not None
+                else rec.get("variableCost")
+            )
+            if total_cost is None and energy_cost is not None and sub_cost is not None:
+                total_cost = round(energy_cost + sub_cost, 4)
+            elif energy_cost is None and total_cost is not None and sub_cost is not None:
+                energy_cost = round(max(0.0, total_cost - sub_cost), 4)
+
+            color = (
+                _normalize_tempo_color(
+                    rec.get("tempoColor")
+                    or rec.get("tariffColor")
+                    or rec.get("color")
+                    or rec.get("couleur")
+                    or rec.get("dayType")
+                )
+                or existing.get("tempo_color")
+                or tempo_map.get(day)
+            )
+            tariffs = (
+                rec.get("tariffBreakdowns")
+                or rec.get("breakdowns")
+                or rec.get("tariffs")
+                or rec.get("headings")
+                or existing.get("tariffs")
+            )
+
+            merged = {
+                "date": day,
+                "label": existing.get("label") or _format_short_day_label(day),
+                "kwh": kwh if kwh is not None else existing.get("kwh"),
+                "total_cost_eur": total_cost if total_cost is not None else existing.get("total_cost_eur"),
+                "energy_cost_eur": energy_cost if energy_cost is not None else existing.get("energy_cost_eur"),
+                "subscription_cost_eur": sub_cost if sub_cost is not None else existing.get("subscription_cost_eur"),
+                "tempo_color": color,
+            }
+            if tariffs:
+                merged["tariffs"] = tariffs
+            by_date[day] = merged
+
+    return [by_date[d] for d in sorted(by_date)]
 
 
 def extract_contract_summary(
@@ -310,6 +620,11 @@ class EdfDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.client.async_get_daily_stickers(bp, acc_co, "ELEC", begin_30d, end_date),
                 default=[],
             )
+            tasks["elec_consumptions_v2"] = self._async_safe_call(
+                "elec_consumptions_v2",
+                self.client.async_get_daily_consumptions_v2(bp, acc_co, begin_30d, end_date, "ELEC"),
+                default={},
+            )
             tasks["elec_load_curve"] = self._async_safe_call(
                 "elec_load_curve",
                 self.client.async_post_last_load_curve(bp, acc_co, begin_2d, end_date),
@@ -389,12 +704,18 @@ class EdfDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         elec_daily = _enrich_daily_stickers(fetched.get("elec_daily") or [])
         gaz_daily = _enrich_daily_stickers(fetched.get("gaz_daily") or [])
         elec_hourly = _enrich_hourly_load_curve(fetched.get("elec_load_curve") or {})
+        elec_daily_costs = build_daily_tempo_costs(
+            elec_daily,
+            fetched.get("elec_consumptions_v2") or {},
+            fetched.get("tempo") or {},
+        )
 
         data: dict[str, Any] = {
             "summary": summary,
             "edelia_profile": fetched.get("edelia_profile") or {},
             "edelia_status": fetched.get("edelia_status") or {},
             "elec_daily": elec_daily,
+            "elec_daily_costs": elec_daily_costs,
             "gaz_daily": gaz_daily,
             "elec_hourly": elec_hourly,
             "elec_tariff_breakdowns": fetched.get("elec_tariff_breakdowns") or {},
