@@ -341,3 +341,55 @@ def test_build_daily_tempo_costs_and_sensor_attrs() -> None:
     assert attrs["subscription_cost_eur"] == pytest.approx(0.58)
     assert attrs["energy_cost_eur"] == pytest.approx(3.94)
     assert len(attrs["daily_history"]) == 2
+
+
+def test_oauth_url_and_refresh_omit_scope_and_403_includes_body() -> None:
+    import asyncio
+    from urllib.parse import parse_qs, urlparse
+
+    class _FakeResp:
+        def __init__(self, status: int, body: str) -> None:
+            self.status = status
+            self._body = body
+
+        async def __aenter__(self) -> _FakeResp:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def text(self) -> str:
+            return self._body
+
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.last_post_data: dict[str, Any] | None = None
+
+        def post(self, url: str, *, headers: Any = None, data: Any = None, timeout: Any = None) -> _FakeResp:
+            self.last_post_data = data
+            return _FakeResp(
+                200,
+                json.dumps({"access_token": "tok2", "refresh_token": "ref2", "expires_in": 3600, "scope": "edf_default"}),
+            )
+
+        def request(self, method: str, url: str, **kwargs: Any) -> _FakeResp:
+            return _FakeResp(403, '{"error":"access_denied","message":"missing_acl"}')
+
+    session = _FakeSession()
+    client = edf_api.EdfApiClient(session, access_token="tok1", refresh_token="ref1", token_expires_at=0.0)
+
+    url = client.build_authorize_url("st1", "chal1")
+    qs = parse_qs(urlparse(url).query)
+    assert "scope" not in qs
+    assert qs["client_id"] == ["EDFETMOI_Android"]
+
+    tokens = asyncio.run(client.async_refresh_tokens())
+    assert tokens["access_token"] == "tok2"
+    assert session.last_post_data is not None
+    assert "scope" not in session.last_post_data
+
+    with pytest.raises(edf_api.EdfEndpointUnauthorized) as exc_info:
+        asyncio.run(client.async_get_individu_trade_agreements())
+    assert "403" in str(exc_info.value)
+    assert "missing_acl" in str(exc_info.value)
+

@@ -338,11 +338,12 @@ class EdfApiClient:
             "response_type": "code",
             "client_id": EDF_CLIENT_ID,
             "redirect_uri": EDF_REDIRECT_URI,
-            "scope": EDF_SCOPES,
             "state": state,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
         }
+        if EDF_SCOPES:
+            params["scope"] = EDF_SCOPES
         return f"{EDF_OAUTH_AUTHORIZE_URL}?{urlencode(params)}"
 
     def _apply_token_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -355,6 +356,8 @@ class EdfApiClient:
             self.refresh_token = str(payload["refresh_token"])
         if payload.get("id_token"):
             self.id_token = str(payload["id_token"])
+        if payload.get("scope"):
+            _LOGGER.debug("EDF OAuth granted scopes: %s", payload["scope"])
         expires_in = int(payload.get("expires_in") or 3600)
         self.token_expires_at = time.time() + max(60, expires_in - 60)
         return {
@@ -408,7 +411,7 @@ class EdfApiClient:
                     "access_token": self.access_token,
                     "refresh_token": self.refresh_token,
                     "id_token": self.id_token,
-                    "expires_at": self.token_expires_at,
+                    "token_expires_at": self.token_expires_at,
                 }
 
             headers = {
@@ -420,7 +423,6 @@ class EdfApiClient:
             data = {
                 "grant_type": "refresh_token",
                 "refresh_token": self.refresh_token,
-                "scope": EDF_SCOPES,
             }
             try:
                 async with self._session.post(
@@ -499,7 +501,8 @@ class EdfApiClient:
                 if resp.status == 401:
                     raise EdfAuthError(f"EDF unauthorized (401) on {url}")
                 if resp.status == 403:
-                    raise EdfEndpointUnauthorized(f"EDF forbidden (403) on {url}")
+                    detail = f": {text[:250]}" if text.strip() else ""
+                    raise EdfEndpointUnauthorized(f"EDF forbidden (403) on {url}{detail}")
                 if resp.status >= 400:
                     raise EdfApiError(f"EDF HTTP {resp.status} on {url}: {text[:250]}")
                 return resp.status, text

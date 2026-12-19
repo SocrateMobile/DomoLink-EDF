@@ -104,9 +104,11 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if ret_state and ret_state != self._state:
                     raise EdfAuthError("OAuth state mismatch")
                 self._tokens = await client.async_exchange_code(code, self._code_verifier)
-            except EdfAuthError:
+            except EdfAuthError as err:
+                _LOGGER.warning("EDF OAuth authentication failed: %s", err)
                 errors["base"] = "invalid_auth"
-            except EdfApiError:
+            except EdfApiError as err:
+                _LOGGER.warning("EDF OAuth API error: %s", err)
                 errors["base"] = "cannot_connect"
             except Exception as err:
                 _LOGGER.exception("Unexpected EDF OAuth error: %s", err)
@@ -151,7 +153,12 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         try:
             individu = await client.async_get_individu_trade_agreements()
-        except EdfApiError:
+        except EdfApiError as err:
+            _LOGGER.warning(
+                "EDF contract discovery failed during setup (%s): %s",
+                type(err).__name__,
+                err,
+            )
             await self._async_close_session()
             return self.async_abort(reason="cannot_connect")
 
@@ -263,11 +270,14 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if ret_state and ret_state != self._state:
                     raise EdfAuthError("OAuth state mismatch")
                 self._tokens = await client.async_exchange_code(code, self._code_verifier)
-            except EdfAuthError:
+            except EdfAuthError as err:
+                _LOGGER.warning("EDF OAuth reauth failed: %s", err)
                 errors["base"] = "invalid_auth"
-            except EdfApiError:
+            except EdfApiError as err:
+                _LOGGER.warning("EDF OAuth reauth API error: %s", err)
                 errors["base"] = "cannot_connect"
-            except Exception:
+            except Exception as err:
+                _LOGGER.exception("Unexpected EDF OAuth reauth error: %s", err)
                 errors["base"] = "unknown"
             else:
                 return await self._async_after_tokens()

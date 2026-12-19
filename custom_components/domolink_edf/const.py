@@ -69,7 +69,8 @@ EDF_OAUTH_TOKEN_URL = "https://espace-client.edf.fr/sso/oauth2/INTERNET/access_t
 EDF_CLIENT_ID = "EDFETMOI_Android"
 EDF_CLIENT_BASIC_AUTH = "Basic RURGRVRNT0lfQW5kcm9pZDo="  # Base64("EDFETMOI_Android:")
 EDF_REDIRECT_URI = "edfetmoiauth:/oauthcallback"
-EDF_SCOPES = "openid profile email offline_access"
+# EDF SSO rejects standard OIDC scopes (invalid_scope) and assigns default scopes when omitted.
+EDF_SCOPES = ""
 EDF_USER_AGENT = "EDF & Moi/16.14 (Linux; Android 14; Pixel 7 Build/UP1A)"
 EDF_HTTP_HEADER_LIMIT = 32768
 
