@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 import hashlib
 import json
 import logging
+import re
 import secrets
 import ssl
 import time
@@ -80,13 +81,26 @@ def generate_pkce_pair() -> tuple[str, str]:
 
 
 def parse_oauth_callback(raw_input: str) -> tuple[str, str | None]:
-    """Extract (code, state) from an EDF OAuth callback URL or raw authorization code."""
+    """Extract (code, state) from an EDF OAuth callback URL, browser console log line, or raw code."""
     text = (raw_input or "").strip()
     if not text:
         raise EdfAuthError("Empty OAuth callback input")
 
+    # Handle full browser console messages, e.g.:
+    # "Failed to launch 'edfetmoiauth:/oauthcallback?code=...&state=...' because the scheme..."
+    match_url = re.search(r"edfetmoiauth:/+oauthcallback\?([^\s'\"<>]+)", text, re.IGNORECASE)
+    if match_url:
+        qs = parse_qs(match_url.group(1))
+        code = (qs.get("code") or [""])[0].strip()
+        state = (qs.get("state") or [None])[0]
+        if not code:
+            raise EdfAuthError("Authorization code missing in callback URL")
+        return code, state
+
     if "code=" in text or "://" in text or ":/" in text:
         query = text.split("?", 1)[1] if "?" in text else text
+        # Strip trailing browser log text after quotes or whitespace if pasted
+        query = re.split(r"[\s'\"<>]", query, maxsplit=1)[0]
         qs = parse_qs(query)
         code = (qs.get("code") or [""])[0].strip()
         state = (qs.get("state") or [None])[0]

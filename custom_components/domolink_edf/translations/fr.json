@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connexion EDF Particuliers (OAuth2 PKCE)",
-        "description": "1. Ouvrez le lien suivant dans votre navigateur et connectez-vous à votre Espace Client EDF :\n{auth_url}\n\n2. Après connexion, copiez l'URL de redirection (`edfetmoiauth:/oauthcallback?code=...`) ou le paramètre `code` ci-dessous.",
+        "description": "1. Ouvrez le lien suivant dans votre navigateur et connectez-vous à votre Espace Client EDF :\n{auth_url}\n\n2. **Important (navigateur PC/Mac)** : après validation, la page reste blanche avec le bandeau EDF et la barre d'adresse ne change pas — c'est normal ! Le navigateur bloque la redirection mobile `edfetmoiauth:/`.\nOuvrez les outils développeur (**F12** → onglet **Console**, ou **Réseau / Network** avant de valider) : repérez la ligne `Failed to launch 'edfetmoiauth:/oauthcallback?code=...'` (ou l'en-tête `Location`).\n\n3. Copiez-collez l'URL `edfetmoiauth:/oauthcallback?code=...` (ou toute la ligne de la console) ci-dessous.",
         "data": {
           "callback_url": "URL de redirection ou code OAuth2",
           "import_history": "Importer automatiquement les 12 derniers mois dans le Tableau de bord Énergie"
@@ -18,7 +18,7 @@
       },
       "reauth_confirm": {
         "title": "Ré-authentification EDF requise",
-        "description": "Votre session EDF a expiré. Ouvrez le lien suivant et collez l'URL de redirection (`edfetmoiauth:/oauthcallback?code=...`) :\n{auth_url}",
+        "description": "Votre session EDF a expiré. Ouvrez le lien suivant, connectez-vous puis récupérez l'URL `edfetmoiauth:/oauthcallback?code=...` dans la **Console (F12)** (la page reste blanche, c'est normal) :\n{auth_url}",
         "data": {
           "callback_url": "URL de redirection ou code OAuth2"
         }
