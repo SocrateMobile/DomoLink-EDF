@@ -16,6 +16,16 @@
           "compte_contrat": "Accord Commercial EDF"
         }
       },
+      "manual_contract": {
+        "title": "Identifiants de votre contrat EDF",
+        "description": "Votre authentification OAuth2 EDF a bien réussi ! Le pare-feu EDF (`api-particuliers.edf.com`) a toutefois bloqué la détection automatique de votre contrat (HTTP 403).\n\nRenseignez votre **Numéro client** (Référence BP) et votre **Numéro de compte contrat** (visibles en haut de votre facture EDF ou dans l'application *EDF & Moi*) pour finaliser la configuration et récupérer vos consommations Edelia, votre calendrier Tempo et EcoWatt :",
+        "data": {
+          "ref_bp": "Numéro client / Référence BP (ex: 1234567890)",
+          "compte_contrat": "Numéro de compte contrat (ex: 6001234567)",
+          "code_postal": "Code postal (optionnel)",
+          "ville": "Ville ou nom du logement (optionnel)"
+        }
+      },
       "reauth_confirm": {
         "title": "Ré-authentification EDF requise",
         "description": "Votre session EDF a expiré. Ouvrez le lien suivant, connectez-vous puis récupérez l'URL `edfetmoiauth:/oauthcallback?code=...` dans la **Console (F12)** (la page reste blanche, c'est normal) :\n{auth_url}",
@@ -26,6 +36,7 @@
     },
     "error": {
       "invalid_auth": "Code OAuth2 invalide, expiré ou état incohérent.",
+      "invalid_contract_ids": "Veuillez renseigner votre Numéro client (BP) et votre Numéro de compte contrat.",
       "cannot_connect": "Impossible de joindre les serveurs EDF (SSO / PSC / Edelia).",
       "unknown": "Erreur inattendue lors de l'authentification."
     },

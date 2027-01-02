@@ -564,11 +564,18 @@ class EdfDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Fetch EDF consumption, weather, Tempo/EJP, Ecowatt/Ecogaz, and billing data."""
         try:
             await self.client.async_ensure_valid_token()
-            individu = await self.client.async_get_individu_trade_agreements()
         except EdfAuthError as err:
             raise ConfigEntryAuthFailed(f"EDF authentication expired: {err}") from err
         except EdfApiError as err:
-            raise UpdateFailed(f"Error communicating with EDF: {err}") from err
+            raise UpdateFailed(f"Error refreshing EDF token: {err}") from err
+
+        # api-particuliers.edf.com may return 403 WAF on some networks; degrade gracefully
+        # so Edelia (api-edf.edelia.fr), AROM (Tempo), SiteCP (EcoWatt/EcoGaz) and ZLinky keep working.
+        individu = await self._async_safe_call(
+            "individu_trade_agreements",
+            self.client.async_get_individu_trade_agreements(),
+            default={},
+        )
 
         summary = extract_contract_summary(individu, target_cc=self.compte_contrat)
         if not summary:

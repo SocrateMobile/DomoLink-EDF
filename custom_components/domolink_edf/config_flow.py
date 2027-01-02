@@ -9,6 +9,7 @@ import aiohttp
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 
 from .const import (
@@ -34,6 +35,7 @@ from .edf_api import (
     EdfApiClient,
     EdfApiError,
     EdfAuthError,
+    EdfEndpointUnauthorized,
     create_edf_aiohttp_session,
     extract_id_token_claims,
     generate_pkce_pair,
@@ -57,6 +59,8 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._import_history: bool = True
         self._tokens: dict[str, Any] = {}
         self._contracts_choices: dict[str, dict[str, Any]] = {}
+        self._manual_username: str = "client@edf.fr"
+        self._manual_hints: dict[str, str] = {}
         self._client: EdfApiClient | None = None
         self._session: aiohttp.ClientSession | None = None
         self._reauth_entry: config_entries.ConfigEntry | None = None
@@ -83,9 +87,12 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._session = None
         self._client = None
 
-    async def async_remove(self) -> None:
+    @callback
+    def async_remove(self) -> None:
         """Close temporary HTTP session if the config flow is abandoned."""
-        await self._async_close_session()
+        if self._session is not None and not self._session.closed:
+            if getattr(self, "hass", None) is not None:
+                self.hass.async_create_task(self._async_close_session())
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -153,14 +160,29 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         try:
             individu = await client.async_get_individu_trade_agreements()
-        except EdfApiError as err:
+        except (EdfEndpointUnauthorized, EdfApiError) as err:
             _LOGGER.warning(
-                "EDF contract discovery failed during setup (%s): %s",
+                "EDF automatic contract discovery unavailable (%s): %s — falling back to manual contract entry",
                 type(err).__name__,
                 err,
             )
-            await self._async_close_session()
-            return self.async_abort(reason="cannot_connect")
+            self._manual_username = username
+            self._manual_hints = {
+                CONF_REF_BP: str(
+                    claims.get("bp")
+                    or claims.get("ref_bp")
+                    or claims.get("idBp")
+                    or claims.get("id_personne")
+                    or ""
+                ).strip(),
+                CONF_COMPTE_CONTRAT: str(
+                    claims.get("compte_contrat")
+                    or claims.get("accordCommercial")
+                    or ""
+                ).strip(),
+                CONF_CODE_POSTAL: str(claims.get("postal_code") or claims.get("codePostal") or "").strip(),
+            }
+            return await self.async_step_manual_contract()
 
         root = individu.get("donneesRetour") or individu
         accords = (
@@ -225,6 +247,62 @@ class EdfConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         options_map = {cc: info["label"] for cc, info in self._contracts_choices.items()}
         schema = vol.Schema({vol.Required(CONF_COMPTE_CONTRAT): vol.In(options_map)})
         return self.async_show_form(step_id="contract", data_schema=schema)
+
+    async def async_step_manual_contract(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Fallback step when api-particuliers.edf.com blocks auto-discovery with HTTP 403."""
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            ref_bp = str(user_input.get(CONF_REF_BP) or "").strip().replace(" ", "")
+            cc = str(user_input.get(CONF_COMPTE_CONTRAT) or "").strip().replace(" ", "")
+            cp = str(user_input.get(CONF_CODE_POSTAL) or "").strip()
+            ville = str(user_input.get("ville") or "").strip()
+
+            if not ref_bp or not cc:
+                errors["base"] = "invalid_contract_ids"
+            else:
+                # Best-effort enrichment from Edelia profile (independent from api-particuliers.edf.com)
+                try:
+                    profile = await self._get_client().async_get_edelia_profile(ref_bp, cc)
+                    if isinstance(profile, dict):
+                        addr = profile.get("address") or profile.get("adresse") or {}
+                        if isinstance(addr, dict):
+                            cp = cp or str(addr.get("postalCode") or addr.get("codePostal") or "")
+                            ville = ville or str(addr.get("city") or addr.get("ville") or "")
+                except Exception as err:
+                    _LOGGER.debug("Optional Edelia profile enrichment skipped during manual setup: %s", err)
+
+                return await self._async_create_entry_for_contract(
+                    {
+                        "ref_bp": ref_bp,
+                        "id_personne": ref_bp,
+                        "compte_contrat": cc,
+                        "code_postal": cp,
+                        "ville": ville,
+                        "username": self._manual_username,
+                    }
+                )
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_REF_BP, default=self._manual_hints.get(CONF_REF_BP, "")): str,
+                vol.Required(
+                    CONF_COMPTE_CONTRAT,
+                    default=self._manual_hints.get(CONF_COMPTE_CONTRAT, ""),
+                ): str,
+                vol.Optional(
+                    CONF_CODE_POSTAL, default=self._manual_hints.get(CONF_CODE_POSTAL, "")
+                ): str,
+                vol.Optional("ville", default=""): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="manual_contract",
+            data_schema=schema,
+            errors=errors,
+        )
 
     async def _async_create_entry_for_contract(self, info: dict[str, Any]) -> FlowResult:
         """Create the ConfigEntry for the chosen EDF agreement."""
